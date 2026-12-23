@@ -155,13 +155,14 @@ def run(args, verbose=True):
     for _ in range(int(WARMUP_SEC * args.ctrl_freq)):             # 学習データ収集時と同じ助走
         obs, *_ = env.step(np.zeros((1, 4)))
 
-    real, ref, pred_err_pos, pred_err_vel, solve_ms = [], [], [], [], []
+    real, ref, pred_err_pos, pred_err_vel, solve_ms, step_ms = [], [], [], [], [], []
     aborted = False
     u_prev = np.zeros(nu)
     v_applied = np.zeros(3)                                  # 直前に環境へ与えた速度指令 [m/s]
     n_steps = int(args.sec / dt)
     for t in range(n_steps):
         t_start = time.time()
+        t_c0 = time.perf_counter()                           # 1ステップの計算時間 (エンコーダ・参照の作成・最適化) の計測開始
         x_phys = obs[0][state_idx]
         xn = xs.transform(x_phys)
         with torch.no_grad():
@@ -184,6 +185,7 @@ def run(args, verbose=True):
         t_solve = time.perf_counter()                        # Windows の time.time() は分解能が粗いので perf_counter
         U, _ = mpc.solve(z0, ref_for_mpc, u_prev)
         solve_ms.append((time.perf_counter() - t_solve) * 1000)
+        step_ms.append((time.perf_counter() - t_c0) * 1000)
         u_n = U[0]
         v_cmd = us.inverse(u_n)                              # 正規化 -> 物理 [m/s]
         if args.du_max > 0:                                  # 学習データの範囲 (指令の変化量) に収める
@@ -232,6 +234,8 @@ def run(args, verbose=True):
         # 最初の1回は初期化の時間が入るので計算時間の統計から除く
         "solve_mean": float(np.mean(solve_ms[1:] or solve_ms)), "solve_median": float(np.median(solve_ms[1:] or solve_ms)),
         "solve_max": float(np.max(solve_ms[1:] or solve_ms)),
+        "step_mean": float(np.mean(step_ms[1:] or step_ms)), "step_median": float(np.median(step_ms[1:] or step_ms)),
+        "step_max": float(np.max(step_ms[1:] or step_ms)),
     }
 
 
